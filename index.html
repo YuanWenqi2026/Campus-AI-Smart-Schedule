@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>校园AI智能日程管理</title>
+    <!-- SheetJS库 - 用于读取Excel文件 -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --nav-border: #FFD1DC;
+            --main-bg: #FFFFFF;
+            --card-bg: #E6F4EA;
+            --q1-color: #FF3B30;
+            --q2-color: #FFCC00;
+            --q3-color: #007AFF;
+            --q4-color: #34C759;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--main-bg); min-height: 100vh; padding-bottom: 70px; }
+
+        .header { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; position: fixed; top: 0; left: 0; right: 0; z-index: 100; }
+        .header h1 { font-size: 1.1rem; color: #333; }
+        .header-actions { display: flex; gap: 8px; }
+        .header-btn { background: rgba(255,255,255,0.9); border: none; border-radius: 18px; padding: 6px 12px; font-size: 0.75rem; cursor: pointer; }
+
+        .page { display: none; padding: 60px 10px; min-height: 100vh; }
+        .page.active { display: block; }
+
+        .week-view { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; overflow: hidden; margin-bottom: 14px; }
+        .week-header { display: flex; background: var(--card-bg); }
+        .week-header .time-col { width: 38px; padding: 6px 2px; font-size: 0.6rem; color: #999; text-align: center; }
+        .week-header .day-col { flex: 1; padding: 6px 2px; font-size: 0.7rem; text-align: center; font-weight: 600; }
+        .week-header .day-col.today { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); color: white; border-radius: 8px; margin: 3px 2px; }
+
+        .week-grid { max-height: 40vh; overflow-y: auto; }
+        .week-row { display: flex; border-bottom: 1px solid #f5f5f5; min-height: 38px; }
+        .week-row .time-col { width: 38px; padding: 4px 2px; font-size: 0.6rem; color: #999; text-align: center; }
+        .week-cell { flex: 1; border-right: 1px solid #f5f5f5; padding: 2px; display: flex; flex-direction: column; align-items: center; }
+        .week-cell:last-child { border-right: none; }
+
+        .course-block { width: 100%; height: 28px; background: var(--card-bg); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 0.6rem; color: #333; }
+        .task-block { width: 100%; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 0.6rem; color: white; }
+        .task-block.q1 { background: linear-gradient(135deg, #FF3B30, #e53935); }
+        .task-block.q2 { background: linear-gradient(135deg, #FFCC00, #f9a825); color: #333; }
+        .task-block.q3 { background: linear-gradient(135deg, #007AFF, #1976D2); }
+        .task-block.q4 { background: linear-gradient(135deg, #34C759, #2E9B4E); }
+
+        .daily-summary { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+        .summary-header { display: flex; justify-content: space-between; margin-bottom: 10px; }
+        .summary-title { font-size: 0.9rem; font-weight: 600; }
+        .summary-date { font-size: 0.75rem; color: #999; }
+        .summary-stats { display: flex; justify-content: space-around; }
+        .stat-item { text-align: center; }
+        .stat-item .value { font-size: 1.2rem; font-weight: 700; }
+        .stat-item .label { font-size: 0.7rem; color: #666; }
+
+        .ai-tip-box { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; padding: 12px; margin-bottom: 14px; display: flex; gap: 10px; cursor: pointer; }
+        .cloud-icon { font-size: 1.4rem; }
+        .tip-text { font-size: 0.85rem; color: #666; }
+        .tip-refresh { font-size: 0.8rem; color: #FFB6C1; margin-left: auto; }
+
+        .quadrant-legend { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 14px; }
+        .quadrant-item { display: flex; align-items: center; gap: 4px; font-size: 0.7rem; color: #666; padding: 4px 8px; background: rgba(0,0,0,0.05); border-radius: 12px; }
+        .quadrant-dot { width: 8px; height: 8px; border-radius: 50%; }
+        .quadrant-dot.q1 { background: var(--q1-color); }
+        .quadrant-dot.q2 { background: var(--q2-color); }
+        .quadrant-dot.q3 { background: var(--q3-color); }
+        .quadrant-dot.q4 { background: var(--q4-color); }
+
+        .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: white; border-top: 2px solid var(--nav-border); display: flex; justify-content: space-around; padding: 6px 0; }
+        .nav-item { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; cursor: pointer; opacity: 0.6; }
+        .nav-item.active { opacity: 1; }
+        .nav-icon { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; }
+        .nav-item.active .nav-icon { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); color: white; }
+        .nav-label { font-size: 0.65rem; color: #666; }
+
+        .fab { position: fixed; bottom: 80px; right: 16px; width: 50px; height: 50px; background: linear-gradient(135deg, #FFD1DC, #FFB6C1); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: white; box-shadow: 0 4px 14px rgba(255,182,193,0.6); cursor: pointer; }
+        .fab-menu { position: fixed; bottom: 80px; right: 16px; display: flex; flex-direction: column; gap: 10px; opacity: 0; visibility: hidden; transition: all 0.3s; }
+        .fab-menu.active { opacity: 1; visibility: visible; }
+        .mini-fab { width: 44px; height: 44px; background: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; color: #FFB6C1; box-shadow: 0 2px 8px rgba(0,0,0,0.15); cursor: pointer; }
+
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: none; align-items: flex-end; z-index: 200; }
+        .modal-overlay.active { display: flex; }
+        .modal { background: white; border-radius: 20px 20px 0 0; width: 100%; max-height: 85vh; overflow-y: auto; transform: translateY(100%); transition: transform 0.3s; }
+        .modal-overlay.active .modal { transform: translateY(0); }
+        .modal-header { padding: 14px 16px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; }
+        .modal-header h3 { font-size: 1rem; }
+        .modal-close { font-size: 1.5rem; color: #999; cursor: pointer; }
+        .modal-body { padding: 16px; }
+
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 0.85rem; color: #666; margin-bottom: 6px; }
+        .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 12px; border: 1px solid var(--nav-border); border-radius: 10px; font-size: 1rem; }
+
+        .submit-btn { width: 100%; background: linear-gradient(135deg, #FFD1DC, #FFB6C1); border: none; border-radius: 12px; padding: 14px; font-size: 1rem; font-weight: 600; color: white; cursor: pointer; }
+
+        .color-picker { display: flex; gap: 10px; justify-content: center; padding: 10px 0; }
+        .color-option { width: 36px; height: 36px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
+        .color-option.active { border-color: #333; }
+        .color-option.q1 { background: linear-gradient(135deg, #FF3B30, #e53935); }
+        .color-option.q2 { background: linear-gradient(135deg, #FFCC00, #f9a825); }
+        .color-option.q3 { background: linear-gradient(135deg, #007AFF, #1976D2); }
+        .color-option.q4 { background: linear-gradient(135deg, #34C759, #2E9B4E); }
+
+        .homework-card { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+        .homework-card.completed { opacity: 0.6; }
+        .homework-card .subject { font-size: 0.85rem; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .homework-card .title { font-size: 0.95rem; margin: 4px 0; }
+        .homework-card .deadline { font-size: 0.75rem; color: #666; }
+        .priority-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+        .filter-bar { display: flex; gap: 8px; margin-bottom: 14px; overflow-x: auto; }
+        .filter-btn { background: white; border: 1px solid var(--nav-border); border-radius: 18px; padding: 8px 16px; font-size: 0.8rem; white-space: nowrap; cursor: pointer; }
+        .filter-btn.active { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); color: white; }
+
+        .stats-chart { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+        .pie-chart { width: 100px; height: 100px; border-radius: 50%; background: conic-gradient(#007AFF 0deg 144deg, #FF3B30 144deg 216deg, #34C759 216deg 306deg, #FFCC00 306deg 360deg); margin: 0 auto 14px; position: relative; }
+        .pie-chart::after { content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 50px; height: 50px; background: white; border-radius: 50%; }
+        .stats-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .stat-card { background: var(--card-bg); border-radius: 14px; padding: 14px; text-align: center; }
+        .stat-card .value { font-size: 1.3rem; font-weight: 700; }
+        .stat-card .label { font-size: 0.7rem; color: #666; }
+
+        .ai-analysis-section { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+        .analysis-title { font-size: 0.9rem; font-weight: 600; margin-bottom: 12px; }
+        .analysis-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; background: var(--card-bg); border-radius: 10px; margin-bottom: 8px; }
+        .analysis-item:last-child { margin-bottom: 0; }
+        .analysis-icon { font-size: 1.2rem; }
+        .analysis-content { flex: 1; }
+        .analysis-content .title { font-size: 0.85rem; font-weight: 500; }
+        .analysis-content .desc { font-size: 0.75rem; color: #666; margin-top: 2px; }
+
+        .auto-plan-btn { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); border: none; border-radius: 12px; padding: 12px 20px; font-size: 0.9rem; font-weight: 600; color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 14px; }
+
+        .import-section { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+        .import-btn { width: 100%; background: #f9f9f9; border: 2px dashed var(--nav-border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 10px; }
+        .import-btn .icon { font-size: 1.8rem; }
+        .import-btn .text { font-size: 0.85rem; color: #666; }
+        .import-btn .sub-text { font-size: 0.7rem; color: #999; }
+
+        .material-item { background: #f9f9f9; border-radius: 12px; padding: 12px; margin-bottom: 10px; display: flex; align-items: center; gap: 12px; }
+        .material-item .icon { font-size: 1.4rem; }
+        .material-item .info { flex: 1; }
+        .material-item .name { font-size: 0.85rem; font-weight: 500; }
+        .material-item .count { font-size: 0.7rem; color: #999; }
+        .delete-btn { width: 24px; height: 24px; border-radius: 50%; background: rgba(255,0,0,0.1); display: flex; align-items: center; justify-content: center; color: #FF3B30; cursor: pointer; }
+
+        .profile-header { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); border-radius: 16px; padding: 16px; display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+        .avatar { width: 56px; height: 56px; border-radius: 50%; background: white; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; }
+        .profile-info .name { font-size: 1.1rem; font-weight: 600; }
+        .profile-info .id { font-size: 0.8rem; color: rgba(51,51,51,0.7); }
+
+        .menu-section { background: var(--main-bg); border: 2px solid var(--nav-border); border-radius: 14px; overflow: hidden; margin-bottom: 14px; }
+        .menu-item { padding: 14px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #f5f5f5; cursor: pointer; }
+        .menu-item:last-child { border-bottom: none; }
+        .menu-item .icon { font-size: 1.2rem; }
+        .menu-item .text { flex: 1; font-size: 0.9rem; }
+        .menu-item .arrow { color: #ccc; }
+
+        .toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%) translateY(100px); background: rgba(0,0,0,0.8); color: white; padding: 12px 24px; border-radius: 25px; font-size: 0.9rem; z-index: 300; opacity: 0; transition: all 0.3s; }
+        .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+        .file-input { display: none; }
+
+        .quick-actions { display: flex; gap: 10px; margin-bottom: 14px; }
+        .quick-action-btn { flex: 1; background: white; border: 1px solid var(--nav-border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
+        .quick-action-btn .icon { font-size: 1.4rem; }
+        .quick-action-btn .text { font-size: 0.75rem; color: #666; }
+
+        /* AI聊天页面样式 */
+        .chat-page { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: #f5f5f5; z-index: 150; flex-direction: column; }
+        .chat-page.active { display: flex; }
+        .chat-header { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; }
+        .chat-header h2 { font-size: 1rem; color: #333; }
+        .chat-close { background: none; border: none; font-size: 1.5rem; color: #666; cursor: pointer; }
+        .chat-messages { flex: 1; overflow-y: auto; padding: 16px; }
+        .chat-message { margin-bottom: 16px; display: flex; flex-direction: column; }
+        .chat-message.user { align-items: flex-end; }
+        .chat-message.ai { align-items: flex-start; }
+        .chat-bubble { max-width: 80%; padding: 12px 16px; border-radius: 16px; font-size: 0.95rem; line-height: 1.5; }
+        .chat-message.user .chat-bubble { background: linear-gradient(135deg, #FFD1DC, #FFB6C1); color: #333; border-bottom-right-radius: 4px; }
+        .chat-message.ai .chat-bubble { background: white; color: #333; border-bottom-left-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+        .chat-time { font-size: 0.65rem; color: #999; margin-top: 4px; }
+        .chat-input-area { padding: 12px 16px; background: white; border-top: 1px solid #f0f0f0; display: flex; gap: 10px; align-items: center; }
+        .chat-input { flex: 1; padding: 12px; border: 1px solid var(--nav-border); border-radius: 24px; font-size: 0.95rem; outline: none; }
+        .chat-send-btn { width: 44px; height: 44px; background: linear-gradient(135deg, #FFD1DC, #FFB6C1); border: none; border-radius: 50%; color: white; font-size: 1.2rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .chat-welcome { text-align: center; padding: 40px 20px; color: #999; }
+        .chat-welcome-icon { font-size: 3rem; margin-bottom: 12px; }
+        .chat-quick-replies { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 0 16px 16px; }
+        .quick-reply { background: white; border: 1px solid var(--nav-border); border-radius: 18px; padding: 8px 16px; font-size: 0.85rem; color: #666; cursor: pointer; }
+        .quick-reply:hover { background: #f9f9f9; }
+
+        .loading-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,0.9); display: none; align-items: center; justify-content: center; z-index: 400; }
+        .loading-overlay.active { display: flex; }
+        .loading-spinner { width: 40px; height: 40px; border: 4px solid #FFD1DC; border-top-color: #FFB6C1; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text { margin-top: 10px; font-size: 0.9rem; color: #666; }
+    </style>
+</head>
+<body>
+    <div class="loading-overlay" id="loading-overlay">
+        <div>
+            <div class="loading-spinner"></div>
+            <div class="loading-text" id="loading-text">AI正在处理...</div>
+        </div>
+    </div>
+
+    <header class="header">
+        <h1 id="page-title">本周安排</h1>
+        <div class="header-actions">
+            <button class="header-btn" onclick="openImportScheduleModal()">📥</button>
+        </div>
+    </header>
+
+    <!-- AI独立聊天页面 -->
+    <div class="chat-page" id="chat-page">
+        <div class="chat-header">
+            <h2>💬 AI聊天</h2>
+            <button class="chat-close" onclick="closeChatPage()">×</button>
+        </div>
+        <div class="chat-messages" id="chat-messages">
+            <div class="chat-welcome">
+                <div class="chat-welcome-icon">🤖</div>
+                <div>我是你的校园AI陪伴助手</div>
+                <div style="font-size:0.8rem;margin-top:8px;">有什么想聊的尽管问我吧~</div>
+            </div>
+        </div>
+        <div class="chat-quick-replies">
+            <span class="quick-reply" onclick="sendQuickReply('最近学习有点压力怎么办')">学习压力大</span>
+            <span class="quick-reply" onclick="sendQuickReply('推荐一些放松方法')">放松建议</span>
+            <span class="quick-reply" onclick="sendQuickReply('怎么提高学习效率')">提高效率</span>
+        </div>
+        <div class="chat-input-area">
+            <input type="text" class="chat-input" id="chat-input" placeholder="说点什么..." onkeypress="handleChatKeypress(event)">
+            <button class="chat-send-btn" onclick="sendChatMessage()">➤</button>
+        </div>
+    </div>
+
+    <div class="page active" id="page-schedule">
+        <div class="daily-summary">
+            <div class="summary-header">
+                <span class="summary-title">今日概览</span>
+                <span class="summary-date" id="today-date"></span>
+            </div>
+            <div class="summary-stats">
+                <div class="stat-item"><div class="value" id="today-courses">0</div><div class="label">课程</div></div>
+                <div class="stat-item"><div class="value" id="today-homeworks">0</div><div class="label">待完成</div></div>
+                <div class="stat-item"><div class="value" id="due-today">0</div><div class="label">今日截止</div></div>
+            </div>
+        </div>
+        <div class="ai-tip-box" onclick="refreshAITip()">
+            <span class="cloud-icon">🌥️</span>
+            <span class="tip-text" id="ai-tip">点击刷新AI提醒</span>
+            <span class="tip-refresh">↻</span>
+        </div>
+        <div class="week-view">
+            <div class="week-header">
+                <div class="time-col"></div>
+                <div class="day-col" data-day="周一">周一</div>
+                <div class="day-col" data-day="周二">周二</div>
+                <div class="day-col" data-day="周三">周三</div>
+                <div class="day-col" data-day="周四">周四</div>
+                <div class="day-col" data-day="周五">周五</div>
+                <div class="day-col" data-day="周六">周六</div>
+                <div class="day-col" data-day="周日">周日</div>
+            </div>
+            <div class="week-grid" id="week-grid"></div>
+        </div>
+        <div class="quadrant-legend">
+            <div class="quadrant-item"><span class="quadrant-dot q1"></span><span>Q1 重要紧急</span></div>
+            <div class="quadrant-item"><span class="quadrant-dot q2"></span><span>Q2 重要不紧急</span></div>
+            <div class="quadrant-item"><span class="quadrant-dot q3"></span><span>Q3 紧急不重要</span></div>
+            <div class="quadrant-item"><span class="quadrant-dot q4"></span><span>Q4 不紧急不重要</span></div>
+        </div>
+        <button class="auto-plan-btn" onclick="generateAutoSchedule()">🤖 AI生成周计划</button>
+    </div>
+
+    <div class="page" id="page-homework">
+        <div style="font-size:0.9rem;font-weight:600;margin-bottom:12px;">📚 我的作业</div>
+        <div class="filter-bar">
+            <button class="filter-btn active" data-filter="all">全部</button>
+            <button class="filter-btn" data-filter="q1">重要紧急</button>
+            <button class="filter-btn" data-filter="q2">重要不紧急</button>
+            <button class="filter-btn" data-filter="q3">紧急不重要</button>
+            <button class="filter-btn" data-filter="q4">不紧急不重要</button>
+        </div>
+        <div id="pending-homeworks"></div>
+        <div id="completed-homeworks"></div>
+    </div>
+
+    <div class="page" id="page-stats">
+        <div class="ai-tip-box" onclick="refreshAITip()">
+            <span class="cloud-icon">🌥️</span>
+            <span class="tip-text" id="stats-ai-tip">点击刷新AI提醒</span>
+            <span class="tip-refresh">↻</span>
+        </div>
+        <div class="stats-chart">
+            <div class="pie-chart"></div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 0.75rem;">
+                <div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#007AFF"></span>学习 40%</div>
+                <div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#FF3B30"></span>作业 20%</div>
+                <div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#34C759"></span>课程 25%</div>
+                <div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#FFCC00"></span>娱乐 8%</div>
+            </div>
+        </div>
+        <div class="stats-cards">
+            <div class="stat-card"><div class="value" id="total-study-time">42.5h</div><div class="label">总学习时长</div></div>
+            <div class="stat-card"><div class="value" id="completed-homeworks-count">9</div><div class="label">本周完成作业</div></div>
+            <div class="stat-card"><div class="value" id="completion-rate">85%</div><div class="label">任务完成率</div></div>
+            <div class="stat-card"><div class="value" id="average-schedule">22:30</div><div class="label">平均作息</div></div>
+        </div>
+        <div class="ai-analysis-section">
+            <div class="analysis-title">📊 AI学习分析</div>
+            <div id="ai-analysis-content"></div>
+        </div>
+    </div>
+
+    <div class="page" id="page-plan">
+        <div class="import-section">
+            <button class="import-btn" onclick="importText()"><span class="icon">📝</span><span class="text">粘贴单词/作文文本</span><span class="sub-text">AI自动拆分学习任务</span></button>
+            <button class="import-btn" onclick="importImage()"><span class="icon">🖼️</span><span class="text">图片OCR识别导入</span><span class="sub-text">支持单词表、笔记截图OCR</span></button>
+            <button class="import-btn" onclick="document.getElementById('schedule-file-input').click()"><span class="icon">📊</span><span class="text">导入课表表格</span><span class="sub-text">支持Excel(.xlsx)和CSV(.csv)</span></button>
+        </div>
+        <div style="font-size:0.9rem;font-weight:600;margin-bottom:12px;">📚 已导入资料</div>
+        <div id="material-list">
+            <div class="material-item"><span class="icon">📖</span><div class="info"><div class="name">六级单词 List 1-10</div><div class="count">320 个单词</div></div><span class="delete-btn" onclick="deleteMaterial(0)">×</span></div>
+        </div>
+        <div class="quick-actions">
+            <button class="quick-action-btn" onclick="splitWordTasks()"><span class="icon">📖</span><span class="text">拆分单词任务</span></button>
+            <button class="quick-action-btn" onclick="generateReviewPlan()"><span class="icon">📝</span><span class="text">生成复习计划</span></button>
+        </div>
+        <div id="word-list-container" style="margin-top:14px;"></div>
+    </div>
+
+    <div class="page" id="page-profile">
+        <div class="profile-header"><div class="avatar">👤</div><div class="profile-info"><div class="name" id="user-name">学生用户</div><div class="id" id="user-id">学号: 20260001</div></div></div>
+        <div class="menu-section">
+            <div class="menu-item" onclick="editProfile()"><span class="icon">👤</span><span class="text">个人信息</span><span class="arrow">›</span></div>
+            <div class="menu-item" onclick="manageData()"><span class="icon">💾</span><span class="text">数据管理</span><span class="arrow">›</span></div>
+            <div class="menu-item" onclick="showHelp()"><span class="icon">❓</span><span class="text">使用帮助</span><span class="arrow">›</span></div>
+        </div>
+        <div style="text-align:center;padding:20px;color:#999;font-size:0.75rem;">
+            <div>🤖 校园AI日程规划专用模型</div>
+            <div style="margin-top:4px;">火山方舟 - doubao-seed-2-0-lite</div>
+        </div>
+    </div>
+
+    <div class="fab-menu" id="fab-menu">
+        <div class="mini-fab" onclick="openAddTaskModal()">📋</div>
+        <div class="mini-fab" onclick="openAddCourseModal()">📚</div>
+        <div class="mini-fab" onclick="openAddHomeworkModal()">📝</div>
+    </div>
+    <div class="fab" onclick="toggleFabMenu()">+</div>
+
+    <div class="bottom-nav">
+        <div class="nav-item active" data-page="schedule"><div class="nav-icon">📅</div><div class="nav-label">安排表</div></div>
+        <div class="nav-item" data-page="homework"><div class="nav-icon">📚</div><div class="nav-label">作业</div></div>
+        <div class="nav-item" data-page="stats"><div class="nav-icon">📊</div><div class="nav-label">统计</div></div>
+        <div class="nav-item" data-page="plan"><div class="nav-icon">📓</div><div class="nav-label">计划</div></div>
+        <div class="nav-item" data-page="chat"><div class="nav-icon">💬</div><div class="nav-label">聊天</div></div>
+        <div class="nav-item" data-page="profile"><div class="nav-icon">👤</div><div class="nav-label">我的</div></div>
+    </div>
+
+    <!-- 模态框 -->
+    <div class="modal-overlay" id="add-task-modal">
+        <div class="modal"><div class="modal-header"><h3>添加任务</h3><span class="modal-close" onclick="closeAddTaskModal()">×</span></div>
+        <div class="modal-body">
+            <input type="hidden" id="task-id">
+            <div class="form-group"><label>任务名称</label><input type="text" id="task-name"></div>
+            <div class="form-group"><label>日期</label><select id="task-day"><option>周一</option><option>周二</option><option>周三</option><option>周四</option><option>周五</option><option>周六</option><option>周日</option></select></div>
+            <div class="form-group"><label>时间</label><select id="task-time"><option>08:00</option><option>10:00</option><option>14:00</option><option>16:00</option></select></div>
+            <div class="form-group"><label>优先级（四象限）</label><div class="color-picker">
+                <div class="color-option q1 active" data-color="q1" onclick="selectTaskColor(this)"></div>
+                <div class="color-option q2" data-color="q2" onclick="selectTaskColor(this)"></div>
+                <div class="color-option q3" data-color="q3" onclick="selectTaskColor(this)"></div>
+                <div class="color-option q4" data-color="q4" onclick="selectTaskColor(this)"></div>
+            </div></div>
+            <button class="submit-btn" onclick="saveTask()">保存</button>
+        </div></div>
+    </div>
+
+    <div class="modal-overlay" id="add-course-modal">
+        <div class="modal"><div class="modal-header"><h3>添加课程</h3><span class="modal-close" onclick="closeAddCourseModal()">×</span></div>
+        <div class="modal-body">
+            <div class="form-group"><label>课程名称</label><input type="text" id="course-name"></div>
+            <div class="form-group"><label>日期</label><select id="course-day"><option>周一</option><option>周二</option><option>周三</option><option>周四</option><option>周五</option><option>周六</option><option>周日</option></select></div>
+            <div class="form-group"><label>时间</label><select id="course-time"><option>08:00</option><option>10:00</option><option>14:00</option><option>16:00</option></select></div>
+            <div class="form-group"><label>地点</label><input type="text" id="course-location"></div>
+            <button class="submit-btn" onclick="saveCourse()">保存</button>
+        </div></div>
+    </div>
+
+    <div class="modal-overlay" id="add-homework-modal">
+        <div class="modal"><div class="modal-header"><h3>添加作业</h3><span class="modal-close" onclick="closeAddHomeworkModal()">×</span></div>
+        <div class="modal-body">
+            <input type="hidden" id="homework-id">
+            <div class="form-group"><label>学科</label><select id="homework-subject"><option>高等数学</option><option>英语</option><option>计算机基础</option><option>其他</option></select></div>
+            <div class="form-group"><label>标题</label><input type="text" id="homework-title"></div>
+            <div class="form-group"><label>内容</label><textarea id="homework-content"></textarea></div>
+            <div class="form-group"><label>截止日期</label><input type="date" id="homework-deadline"></div>
+            <div class="form-group"><label>优先级（四象限）</label><div class="color-picker">
+                <div class="color-option q1 active" data-color="q1" onclick="selectHomeworkPriority(this)"></div>
+                <div class="color-option q2" data-color="q2" onclick="selectHomeworkPriority(this)"></div>
+                <div class="color-option q3" data-color="q3" onclick="selectHomeworkPriority(this)"></div>
+                <div class="color-option q4" data-color="q4" onclick="selectHomeworkPriority(this)"></div>
+            </div></div>
+            <button class="submit-btn" onclick="saveHomework()">保存</button>
+        </div></div>
+    </div>
+
+    <div class="modal-overlay" id="import-schedule-modal">
+        <div class="modal"><div class="modal-header"><h3>导入课表</h3><span class="modal-close" onclick="closeImportScheduleModal()">×</span></div>
+        <div class="modal-body">
+            <input type="file" id="schedule-file-input" class="file-input" accept=".xlsx,.csv,.json" onchange="handleScheduleFile(this)">
+            <button class="submit-btn" onclick="document.getElementById('schedule-file-input').click()">选择文件</button>
+            <p style="text-align:center;font-size:0.7rem;color:#999;margin-top:10px;">支持Excel、CSV、JSON格式</p>
+        </div></div>
+    </div>
+
+    <div class="modal-overlay" id="edit-profile-modal">
+        <div class="modal"><div class="modal-header"><h3>编辑个人信息</h3><span class="modal-close" onclick="closeEditProfileModal()">×</span></div>
+        <div class="modal-body">
+            <div class="form-group"><label>姓名</label><input type="text" id="edit-name"></div>
+            <div class="form-group"><label>学号</label><input type="text" id="edit-id"></div>
+            <button class="submit-btn" onclick="saveProfile()">保存</button>
+        </div></div>
+    </div>
+
+    <div class="modal-overlay" id="timetable-import-modal">
+        <div class="modal"><div class="modal-header"><h3>📝 粘贴课表文本</h3><span class="modal-close" onclick="closeTimetableImportModal()">×</span></div>
+        <div class="modal-body">
+            <p style="font-size:0.8rem;color:#666;margin-bottom:12px;">直接粘贴课表文本，支持以下格式：</p>
+            <p style="font-size:0.75rem;color:#999;margin-bottom:12px;">• 周一 08:00 高等数学 A301<br>• 周二 14:00 英语 B202<br>• JSON格式课表</p>
+            <div class="form-group"><label>课表内容</label><textarea id="timetable-text-input" rows="8" placeholder="请粘贴课表内容..."></textarea></div>
+            <button class="submit-btn" onclick="submitTimetableImport()">AI解析导入</button>
+        </div></div>
+    </div>
+
+    <div class="modal-overlay" id="word-import-modal">
+        <div class="modal"><div class="modal-header"><h3>📚 粘贴单词文本</h3><span class="modal-close" onclick="closeWordImportModal()">×</span></div>
+        <div class="modal-body">
+            <p style="font-size:0.8rem;color:#666;margin-bottom:12px;">批量粘贴英文单词，支持换行或空格分隔</p>
+            <p style="font-size:0.75rem;color:#999;margin-bottom:12px;">• 每行一个单词<br>• 或用空格分隔的单词列表<br>• AI自动去重并生成7天背诵计划</p>
+            <div class="form-group"><label>单词内容</label><textarea id="word-text-input" rows="8" placeholder="请粘贴英文单词..."></textarea></div>
+            <button class="submit-btn" onclick="submitWordImport()">AI解析导入</button>
+        </div></div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <script src="app.js"></script>
+</body>
+</html>
